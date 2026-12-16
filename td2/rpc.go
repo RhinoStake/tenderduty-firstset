@@ -15,11 +15,12 @@ import (
 	rpchttp "github.com/tendermint/tendermint/rpc/client/http"
 )
 
+// endpointTimeout is how long newRpc waits for each endpoint to report its status.
+var endpointTimeout = 10 * time.Second
+
 // newRpc sets up the rpc client used for monitoring. It will try nodes in order until a working node is found.
 // it will also get some initial info on the validator's status.
 func (cc *ChainConfig) newRpc() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	var anyWorking bool // if healthchecks are running, we will skip to the first known good node.
 	for _, endpoint := range cc.Nodes {
 		anyWorking = anyWorking || !endpoint.down
@@ -27,6 +28,10 @@ func (cc *ChainConfig) newRpc() error {
 
 	// grab the first working endpoint
 	tryUrl := func(u string) (msg string, down, syncing bool) {
+		// each endpoint gets its own timeout, otherwise one unresponsive node uses up the
+		// time for all the nodes after it and they are marked down without being tried.
+		ctx, cancel := context.WithTimeout(context.Background(), endpointTimeout)
+		defer cancel()
 		_, err := url.Parse(u)
 		if err != nil {
 			msg = fmt.Sprintf("❌ could not parse url %s: (%s) %s", cc.name, u, err)
